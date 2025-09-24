@@ -71,6 +71,7 @@
         (asserts! (not (var-get contract-paused)) ERR_UNAUTHORIZED)
         (asserts! (> amount u0) ERR_INVALID_AMOUNT)
         (asserts! (is-eq tx-sender from) ERR_UNAUTHORIZED)
+        (asserts! (not (is-eq to from)) ERR_INVALID_AMOUNT)
         (try! (ft-transfer? green-hash-credits amount from to))
         (match memo
             to-print (print to-print)
@@ -109,6 +110,7 @@
     (begin
         (asserts! (not (var-get contract-paused)) ERR_UNAUTHORIZED)
         (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED)
+        (asserts! (not (is-eq verifier CONTRACT_OWNER)) ERR_INVALID_AMOUNT)
         (map-set verifiers verifier true)
         (ok true)
     )
@@ -117,6 +119,7 @@
 (define-public (remove-verifier (verifier principal))
     (begin
         (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED)
+        (asserts! (not (is-eq verifier CONTRACT_OWNER)) ERR_UNAUTHORIZED)
         (map-delete verifiers verifier)
         (ok true)
     )
@@ -182,6 +185,7 @@
             ERR_UNAUTHORIZED
         )
         (asserts! (> new-hash-power u0) ERR_INVALID_HASH_POWER)
+        (asserts! (not (is-eq miner CONTRACT_OWNER)) ERR_INVALID_AMOUNT)
 
         (map-set verified-miners miner
             (merge miner-data { hash-power: new-hash-power })
@@ -214,6 +218,7 @@
         )
         (asserts! (> credit-amount u0) ERR_INVALID_AMOUNT)
         (asserts! (<= new-total-supply MAX_SUPPLY) ERR_INVALID_AMOUNT)
+        (asserts! (not (is-eq miner CONTRACT_OWNER)) ERR_INVALID_AMOUNT)
 
         (try! (ft-mint? green-hash-credits credit-amount miner))
         (var-set total-supply new-total-supply)
