@@ -137,3 +137,199 @@
         (ok true)
     )
 )
+
+;; Miner Verification Functions
+(define-public (verify-miner
+        (miner principal)
+        (hash-power uint)
+        (energy-source (string-ascii 100))
+    )
+    (begin
+        (asserts! (not (var-get contract-paused)) ERR_UNAUTHORIZED)
+        (asserts! (default-to false (map-get? verifiers tx-sender))
+            ERR_UNAUTHORIZED
+        )
+        (asserts! (> hash-power u0) ERR_INVALID_HASH_POWER)
+        (asserts! (is-none (map-get? verified-miners miner)) ERR_ALREADY_VERIFIED)
+        (asserts! (is-valid-energy-source energy-source) ERR_INVALID_AMOUNT)
+
+        (map-set verified-miners miner {
+            hash-power: hash-power,
+            renewable-energy-source: energy-source,
+            verification-date: stacks-block-height,
+            verified: true,
+        })
+
+        (print {
+            event: "miner-verified",
+            miner: miner,
+            hash-power: hash-power,
+            energy-source: energy-source,
+            block-height: stacks-block-height,
+        })
+
+        (ok true)
+    )
+)
+
+(define-public (update-miner-hash-power
+        (miner principal)
+        (new-hash-power uint)
+    )
+    (let ((miner-data (unwrap! (map-get? verified-miners miner) ERR_MINER_NOT_VERIFIED)))
+        (asserts! (not (var-get contract-paused)) ERR_UNAUTHORIZED)
+        (asserts! (default-to false (map-get? verifiers tx-sender))
+            ERR_UNAUTHORIZED
+        )
+        (asserts! (> new-hash-power u0) ERR_INVALID_HASH_POWER)
+
+        (map-set verified-miners miner
+            (merge miner-data { hash-power: new-hash-power })
+        )
+
+        (print {
+            event: "hash-power-updated",
+            miner: miner,
+            new-hash-power: new-hash-power,
+            block-height: stacks-block-height,
+        })
+
+        (ok true)
+    )
+)
+
+;; Credit Issuance Functions
+(define-public (issue-credits
+        (miner principal)
+        (credit-amount uint)
+    )
+    (let (
+            (miner-data (unwrap! (map-get? verified-miners miner) ERR_MINER_NOT_VERIFIED))
+            (credit-id (var-get next-credit-id))
+            (new-total-supply (+ (var-get total-supply) credit-amount))
+        )
+        (asserts! (not (var-get contract-paused)) ERR_UNAUTHORIZED)
+        (asserts! (default-to false (map-get? verifiers tx-sender))
+            ERR_UNAUTHORIZED
+        )
+        (asserts! (> credit-amount u0) ERR_INVALID_AMOUNT)
+        (asserts! (<= new-total-supply MAX_SUPPLY) ERR_INVALID_AMOUNT)
+
+        (try! (ft-mint? green-hash-credits credit-amount miner))
+        (var-set total-supply new-total-supply)
+
+        (map-set mining-credits credit-id {
+            miner: miner,
+            hash-power: (get hash-power miner-data),
+            energy-source: (get renewable-energy-source miner-data),
+            issued-date: stacks-block-height,
+            redeemed: false,
+            redeemed-by: none,
+            redemption-date: none,
+        })
+
+        (var-set next-credit-id (+ credit-id u1))
+
+        (print {
+            event: "credits-issued",
+            miner: miner,
+            amount: credit-amount,
+            credit-id: credit-id,
+            block-height: stacks-block-height,
+        })
+
+        (ok credit-id)
+    )
+)
+
+;; Credit Redemption Functions
+(define-public (redeem-credits
+        (credit-id uint)
+        (amount uint)
+    )
+    (let ((credit-data (unwrap! (map-get? mining-credits credit-id) ERR_CREDIT_NOT_FOUND)))
+        (asserts! (not (var-get contract-paused)) ERR_UNAUTHORIZED)
+        (asserts! (> amount u0) ERR_INVALID_AMOUNT)
+        (asserts! (not (get redeemed credit-data)) ERR_ALREADY_REDEEMED)
+        (asserts! (>= (ft-get-balance green-hash-credits tx-sender) amount)
+            ERR_INSUFFICIENT_BALANCE
+        )
+
+        (try! (ft-burn? green-hash-credits amount tx-sender))
+        (var-set total-supply (- (var-get total-supply) amount))
+
+        (map-set mining-credits credit-id
+            (merge credit-data {
+                redeemed: true,
+                redeemed-by: (some tx-sender),
+                redemption-date: (some stacks-block-height),
+            })
+        )
+
+        (print {
+            event: "credits-redeemed",
+            redeemer: tx-sender,
+            amount: amount,
+            credit-id: credit-id,
+            original-miner: (get miner credit-data),
+            block-height: stacks-block-height,
+        })
+
+        (ok true)
+    )
+)
+
+;; Read-only functions
+(define-read-only (is-verified-miner (miner principal))
+    (default-to false (get verified (map-get? verified-miners miner)))
+)
+
+(define-read-only (get-miner-info (miner principal))
+    (map-get? verified-miners miner)
+)
+
+(define-read-only (is-verifier (account principal))
+    (default-to false (map-get? verifiers account))
+)
+
+(define-read-only (is-contract-paused)
+    (var-get contract-paused)
+)
+
+(define-read-only (get-credit-info (credit-id uint))
+    (map-get? mining-credits credit-id)
+)
+
+(define-read-only (get-next-credit-id)
+    (var-get next-credit-id)
+)
+
+(define-read-only (calculate-mining-reward
+        (hash-power uint)
+        (duration uint)
+    )
+    (* hash-power duration)
+)
+
+;; private functions
+(define-private (is-valid-energy-source (source (string-ascii 100)))
+    (or
+        (is-eq source "solar")
+        (is-eq source "wind")
+        (is-eq source "hydro")
+        (is-eq source "geothermal")
+        (is-eq source "nuclear")
+    )
+)
+
+;; Initialize contract
+(begin
+    (map-set verifiers CONTRACT_OWNER true)
+    (print {
+        event: "contract-deployed",
+        owner: CONTRACT_OWNER,
+        token-name: TOKEN_NAME,
+        token-symbol: TOKEN_SYMBOL,
+        max-supply: MAX_SUPPLY,
+    })
+)
