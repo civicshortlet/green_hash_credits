@@ -59,3 +59,81 @@
 )
 
 (define-data-var next-credit-id uint u1)
+
+;; SIP-010 Standard Functions
+(define-public (transfer
+        (amount uint)
+        (from principal)
+        (to principal)
+        (memo (optional (buff 34)))
+    )
+    (begin
+        (asserts! (not (var-get contract-paused)) ERR_UNAUTHORIZED)
+        (asserts! (> amount u0) ERR_INVALID_AMOUNT)
+        (asserts! (is-eq tx-sender from) ERR_UNAUTHORIZED)
+        (try! (ft-transfer? green-hash-credits amount from to))
+        (match memo
+            to-print (print to-print)
+            0x
+        )
+        (ok true)
+    )
+)
+
+(define-read-only (get-name)
+    (ok TOKEN_NAME)
+)
+
+(define-read-only (get-symbol)
+    (ok TOKEN_SYMBOL)
+)
+
+(define-read-only (get-decimals)
+    (ok TOKEN_DECIMALS)
+)
+
+(define-read-only (get-balance (who principal))
+    (ok (ft-get-balance green-hash-credits who))
+)
+
+(define-read-only (get-total-supply)
+    (ok (var-get total-supply))
+)
+
+(define-read-only (get-token-uri)
+    (ok (some u"https://greenbitcoin.org/token-metadata.json"))
+)
+
+;; Administrative Functions
+(define-public (add-verifier (verifier principal))
+    (begin
+        (asserts! (not (var-get contract-paused)) ERR_UNAUTHORIZED)
+        (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED)
+        (map-set verifiers verifier true)
+        (ok true)
+    )
+)
+
+(define-public (remove-verifier (verifier principal))
+    (begin
+        (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED)
+        (map-delete verifiers verifier)
+        (ok true)
+    )
+)
+
+(define-public (pause-contract)
+    (begin
+        (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED)
+        (var-set contract-paused true)
+        (ok true)
+    )
+)
+
+(define-public (unpause-contract)
+    (begin
+        (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED)
+        (var-set contract-paused false)
+        (ok true)
+    )
+)
